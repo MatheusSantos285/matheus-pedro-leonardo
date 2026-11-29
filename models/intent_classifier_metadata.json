@@ -1,0 +1,26 @@
+{
+    "model_name": "Customer Support Intent Classifier",
+    "algorithm": "TfidfVectorizer + LogisticRegression (Multinomial)",
+    "best_params": {
+        "clf__C": 10.0,
+        "tfidf__max_features": 5000,
+        "tfidf__ngram_range": [
+            1,
+            2
+        ]
+    },
+    "classes": [
+        "Billing inquiry",
+        "Cancellation request",
+        "Product inquiry",
+        "Refund request",
+        "Technical issue"
+    ],
+    "metrics_test": {
+        "accuracy": 0.2019,
+        "f1_macro": 0.2015,
+        "roc_auc_ovr_macro": 0.4947
+    },
+    "scikit_learn_version": "1.9.1",
+    "exported_at": "2026-11-23 18:15:53"
+}
