@@ -17,6 +17,7 @@ httptools==0.8.0
 httpx2==2.13.1
 idna==3.19
 iniconfig==2.3.0
+joblib==1.6.0
 limits==5.8.0
 packaging==26.3
 pluggy==1.6.0
@@ -35,6 +36,7 @@ slowapi==0.1.10
 SQLAlchemy==2.0.52
 sqlmodel==0.0.42
 starlette==1.6.0
+scikit-learn==1.9.1
 truststore==0.10.4
 typing-inspection==0.4.4
 typing_extensions==4.16.0
