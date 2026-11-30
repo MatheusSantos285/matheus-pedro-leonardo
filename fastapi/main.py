@@ -8,6 +8,7 @@ from config.rate_limiter import limiter
 from routes.health import router as health_router
 from routes.auth import router as auth_router
 from routes.predict import router as predict_router
+from routes.classify import router as classify_router
 from security.middlewares import SecurityHeadersMiddleware
 from sqlite_database import seed_database
 
@@ -51,6 +52,7 @@ app.add_middleware(SecurityHeadersMiddleware)
 app.include_router(health_router)
 app.include_router(auth_router)
 app.include_router(predict_router)
+app.include_router(classify_router)
 
 @app.get("/")
 async def root():
