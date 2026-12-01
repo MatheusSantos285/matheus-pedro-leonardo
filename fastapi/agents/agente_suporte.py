@@ -165,6 +165,5 @@ async def main() -> None:
     destino.write_text("\n".join(linhas), encoding="utf-8")
     print(f"\nTranscrição salva em {destino}")
 
-
 if __name__ == "__main__":
     asyncio.run(main())
