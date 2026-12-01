@@ -14,6 +14,7 @@ greenlet==3.5.5
 h11==0.16.0
 httpcore2==2.13.1
 httptools==0.8.0
+httpx
 httpx2==2.13.1
 idna==3.19
 iniconfig==2.3.0
@@ -26,7 +27,7 @@ pydantic==2.13.5
 pydantic-settings==2.15.0
 pydantic_core==2.46.5
 Pygments==2.21.0
-PyJWT==2.13.0
+PyJWT>=2.15.0
 pytest==9.1.1
 python-dotenv==1.2.3
 python-multipart==0.0.32
@@ -46,4 +47,3 @@ watchfiles==1.2.0
 websockets==17.1
 wrapt==2.5.0
 openai-agents==0.26.0
-httpx
