@@ -45,3 +45,5 @@ uvicorn==0.52.4
 watchfiles==1.2.0
 websockets==17.1
 wrapt==2.5.0
+openai-agents==0.26.0
+httpx

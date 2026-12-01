@@ -27,6 +27,9 @@ def seed_database():
                 input_text="Minha fatura veio duplicada.",
                 customer_age=30,
                 customer_gender="Female",
+                ticket_priority="High",
+                ticket_channel="Email",
+                product_purchased="iPhone",
                 predicted_intent="Billing inquiry",
                 confidence=0.96
             )
@@ -36,6 +39,9 @@ def seed_database():
                 input_text="O produto quebrou no primeiro dia.",
                 customer_age=45,
                 customer_gender="Male",
+                ticket_priority="Critical",
+                ticket_channel="Chat",
+                product_purchased="GoPro Hero",
                 predicted_intent="Technical issue",
                 confidence=0.98
             )

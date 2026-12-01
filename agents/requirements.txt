@@ -1,2 +1,0 @@
-openai-agents==0.26.0
-httpx
