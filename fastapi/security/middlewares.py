@@ -13,6 +13,10 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
         response.headers["X-Frame-Options"] = "DENY"
         # Impede que o navegador faça MIME-sniffing
         response.headers["X-Content-Type-Options"] = "nosniff"
-        # Restringe a origem de scripts e recursos (CSP básico)
-        response.headers["Content-Security-Policy"] = "default-src 'self'"
+        # Correção Finding ZAP Medium (CSP: Failure to Define Directive with No Fallback):
+        # `frame-ancestors 'none'` substitui/complementa o X-Frame-Options contra Clickjacking
+        # e `form-action 'self'` impede envio de formulários para origens externas.
+        response.headers["Content-Security-Policy"] = (
+            "default-src 'self'; frame-ancestors 'none'; form-action 'self'"
+        )
         return response

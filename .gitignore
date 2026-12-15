@@ -17,6 +17,10 @@ fastapi/.env
 fastapi/__pycache__/
 fastapi/.pytest\_cache/
 fastapi/.venv/
+.pytest_cache/
+
+# Certificados TLS autoassinados de teste local (nunca versionar chaves privadas)
+fastapi/certs/
 
 # Arquivos do Sistema Operacional
 .DS_Store

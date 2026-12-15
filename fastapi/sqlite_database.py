@@ -1,57 +1,138 @@
-from sqlmodel import Session, select
-from database.connection import engine, create_db_and_tables
-from models.db_models import User, PredictionRecord
-from security.config import ADMIN_PASSWORD
+"""Criação e população inicial do banco SQLite usando apenas a biblioteca padrão.
+
+Nota (TP2 — Questão 2): este script substitui o uso de SQLModel/Session por
+`sqlite3` puro. O schema DDL abaixo é idêntico ao gerado pelos modelos
+SQLModel (`user` e `predictionrecord`) para que as rotas continuem usando o ORM.
+"""
+import sqlite3
+from datetime import datetime, timezone
+from pathlib import Path
+
+from security.config import ADMIN_PASSWORD, ADMIN_USERNAME
 from security.hash_password import HashPassword
 
-def seed_database():
-    create_db_and_tables()  # Garante que as tabelas existam antes de inserir dados
+# independente do diretório de onde o script é executado
+DB_PATH = Path(__file__).resolve().parent / "database.db"
 
-    with Session(engine) as session:
-        # Verifica se já existe dados para evitar duplicação no re-run
-        if not session.exec(select(User)).first():
+CREATE_TABLES_SQL = (
+    """
+    CREATE TABLE IF NOT EXISTS user (
+        id INTEGER NOT NULL,
+        username VARCHAR NOT NULL,
+        hashed_password VARCHAR NOT NULL,
+        role VARCHAR NOT NULL,
+        PRIMARY KEY (id)
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS predictionrecord (
+        id INTEGER NOT NULL,
+        owner_id INTEGER NOT NULL,
+        input_text VARCHAR NOT NULL,
+        customer_age INTEGER NOT NULL,
+        customer_gender VARCHAR NOT NULL,
+        ticket_priority VARCHAR NOT NULL,
+        ticket_channel VARCHAR NOT NULL,
+        product_purchased VARCHAR NOT NULL,
+        predicted_intent VARCHAR NOT NULL,
+        confidence FLOAT NOT NULL,
+        created_at VARCHAR NOT NULL,
+        PRIMARY KEY (id),
+        FOREIGN KEY(owner_id) REFERENCES user (id)
+    )
+    """,
+    """
+    CREATE INDEX IF NOT EXISTS ix_predictionrecord_owner_id
+        ON predictionrecord (owner_id)
+    """,
+)
+
+
+def seed_database(db_path: Path = DB_PATH) -> None:
+    """Cria as tabelas (se necessário) e insere dados iniciais de forma idempotente."""
+    conn = sqlite3.connect(str(db_path))
+    try:
+        cursor = conn.cursor()
+
+        # Habilita integridade referencial (FK owner_id -> user.id)
+        cursor.execute("PRAGMA foreign_keys = ON")
+
+        for ddl in CREATE_TABLES_SQL:
+            cursor.execute(ddl)
+
+        # Evita duplicação em re-execuções do script/startup
+        cursor.execute("SELECT 1 FROM user LIMIT 1")
+        if cursor.fetchone() is None:
             print("Populando o banco de dados...")
 
-            # 1. Criando os usuários
-            user_admin = User(username="admin", hashed_password=HashPassword.hash_password(ADMIN_PASSWORD), role="admin")
-            user_analyst = User(username="analyst_01", hashed_password=HashPassword.hash_password("hashed_senha_segura"), role="user")
+            # 1. Inserção parametrizada dos usuários
+            cursor.execute(
+                "INSERT INTO user (username, hashed_password, role) VALUES (?, ?, ?)",
+                (
+                    ADMIN_USERNAME,
+                    HashPassword.hash_password(ADMIN_PASSWORD),
+                    "admin",
+                ),
+            )
+            admin_id = cursor.lastrowid
 
-            session.add_all([user_admin, user_analyst])
-            session.commit()  # Commit para gerar os IDs
-            session.refresh(user_admin)
-            session.refresh(user_analyst)
+            cursor.execute(
+                "INSERT INTO user (username, hashed_password, role) VALUES (?, ?, ?)",
+                (
+                    "analyst_01",
+                    HashPassword.hash_password("hashed_senha_segura"),
+                    "user",
+                ),
+            )
+            analyst_id = cursor.lastrowid
 
-            # 2. Criando predições associadas
-            pred_1 = PredictionRecord(
-                owner_id=user_admin.id,
-                input_text="Minha fatura veio duplicada.",
-                customer_age=30,
-                customer_gender="Female",
-                ticket_priority="High",
-                ticket_channel="Email",
-                product_purchased="iPhone",
-                predicted_intent="Billing inquiry",
-                confidence=0.96
+            # 2. Inserção parametrizada das predições com donos distintos
+            predictions = (
+                (
+                    admin_id,
+                    "Minha fatura veio duplicada.",
+                    30,
+                    "Female",
+                    "High",
+                    "Email",
+                    "iPhone",
+                    "Billing inquiry",
+                    0.96,
+                ),
+                (
+                    analyst_id,
+                    "O produto quebrou no primeiro dia.",
+                    45,
+                    "Male",
+                    "Critical",
+                    "Chat",
+                    "GoPro Hero",
+                    "Technical issue",
+                    0.98,
+                ),
             )
 
-            pred_2 = PredictionRecord(
-                owner_id=user_analyst.id,
-                input_text="O produto quebrou no primeiro dia.",
-                customer_age=45,
-                customer_gender="Male",
-                ticket_priority="Critical",
-                ticket_channel="Chat",
-                product_purchased="GoPro Hero",
-                predicted_intent="Technical issue",
-                confidence=0.98
+            cursor.executemany(
+                """
+                INSERT INTO predictionrecord (
+                    owner_id, input_text, customer_age, customer_gender,
+                    ticket_priority, ticket_channel, product_purchased,
+                    predicted_intent, confidence, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                [
+                    (*pred, datetime.now(timezone.utc).isoformat())
+                    for pred in predictions
+                ],
             )
 
-            session.add_all([pred_1, pred_2])
-            session.commit()
+            conn.commit()
             print("Usuários e predições inseridos com sucesso!")
-
-        print("Banco de dados já populado.")
-        return
+        else:
+            conn.commit()
+            print("Banco de dados já populado.")
+    finally:
+        conn.close()
 
 
 if __name__ == "__main__":

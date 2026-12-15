@@ -21,6 +21,7 @@ chama `agents` e a pasta local poderia sobrescrevê-lo.
 import asyncio
 import json
 import os
+import sys
 from enum import Enum
 from pathlib import Path
 
@@ -37,6 +38,13 @@ from agents import (
     function_tool,
     set_tracing_disabled,
 )
+
+# Permite importar o pacote `security` ao executar de fastapi/agents/
+_FASTAPI_DIR = str(Path(__file__).resolve().parents[1])
+if _FASTAPI_DIR not in sys.path:
+    sys.path.insert(0, _FASTAPI_DIR)
+
+from security.config import ADMIN_PASSWORD, ADMIN_USERNAME  # noqa: E402
 
 load_dotenv()
 
@@ -71,8 +79,9 @@ def _get_token(force: bool = False) -> str:
     """Faz login uma vez e reutiliza o token (o /auth/token tem rate limit de 10/min)."""
     global _token_cache
     if _token_cache is None or force:
-        username = os.getenv("API_USER") or os.environ["ADMIN_USERNAME"]
-        password = os.getenv("API_PASSWORD") or os.environ["ADMIN_PASSWORD"]
+        # Credenciais centralizadas em fastapi/security/config.py (TP1 — Questão 6)
+        username = os.getenv("API_USER") or ADMIN_USERNAME
+        password = os.getenv("API_PASSWORD") or ADMIN_PASSWORD
         resp = httpx.post(
             f"{API_URL}/auth/token",
             data={"username": username, "password": password},

@@ -1,14 +1,10 @@
-import os
-from pathlib import Path
+# Única fonte de verdade para credenciais/configurações sensíveis:
+# os valores vêm de config.settings (que carrega fastapi/.env de forma ancorada).
+from config.settings import settings
 
-from dotenv import load_dotenv
+ADMIN_USERNAME = settings.ADMIN_USERNAME
+ADMIN_PASSWORD = settings.ADMIN_PASSWORD
 
-# fastapi/security/config.py -> fastapi/.env (independente do diretório de execução)
-load_dotenv(Path(__file__).resolve().parents[1] / ".env")
-
-ADMIN_USERNAME = os.getenv("ADMIN_USERNAME", "admin")
-ADMIN_PASSWORD = os.getenv("ADMIN_PASSWORD", "admin")
-
-SECRET_KEY = os.getenv("SECRET_KEY", "chave-hiper-misteriosa-pro-tp1")
-ALGORITHM = "HS256"
-ACCESS_TOKEN_EXPIRE_MINUTES = 60
+SECRET_KEY = settings.SECRET_KEY
+ALGORITHM = settings.ALGORITHM
+ACCESS_TOKEN_EXPIRE_MINUTES = settings.ACCESS_TOKEN_EXPIRE_MINUTES
