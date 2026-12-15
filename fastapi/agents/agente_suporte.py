@@ -23,8 +23,9 @@ import json
 import os
 from enum import Enum
 from pathlib import Path
-
+import argparse
 import httpx
+import time
 import requests
 from dotenv import load_dotenv
 from openai import APITimeoutError, AsyncOpenAI, InternalServerError, RateLimitError
@@ -34,6 +35,7 @@ from agents import (
     ModelSettings,
     OpenAIChatCompletionsModel,
     Runner,
+    SQLiteSession,
     function_tool,
     set_tracing_disabled,
 )
@@ -42,6 +44,14 @@ load_dotenv()
 
 API_URL = os.getenv("API_URL", "http://127.0.0.1:8000")
 
+SESSION_DB_PATH = (
+    Path(__file__).resolve().parent / "agent_sessions.db"
+)
+
+SESSION_ID = os.getenv(
+    "AGENT_SESSION_ID",
+    "suporte_demo_001"
+)
 # Tracing desativado: o SDK enviaria os traces à plataforma da OpenAI, que exige
 # uma chave dela. O modelo de linguagem usado aqui é o Gemini (Google), acessado
 # pelo endpoint compatível com a API da OpenAI; o SDK de agentes continua o mesmo.
@@ -266,7 +276,56 @@ agente_tool_choice_forcado = Agent(
     ),
     reset_tool_choice=True,  # Volta para 'auto' após a 1ª rodada para não gerar loop infinito
 )
+# ==============================================================================
+# Comparativos controlados
+# ==============================================================================
 
+INSTRUCOES_COMPARATIVO = (
+    "Você é um agente de suporte ao cliente. "
+    "Classifique o relato utilizando classify_ticket "
+    "quando necessário. Traduza o relato para o inglês "
+    "antes de chamar a ferramenta. "
+    "Apresente a intenção e a probabilidade retornadas. "
+    "Se não utilizar a ferramenta, informe isso claramente."
+)
+
+
+agente_comparativo_auto = Agent(
+    name="ComparativoAuto",
+    model=LLM_MODEL_INSTANCE,
+    instructions=INSTRUCOES_COMPARATIVO,
+    tools=[classify_ticket],
+    model_settings=ModelSettings(
+        tool_choice="auto"
+    ),
+    tool_use_behavior="run_llm_again"
+)
+
+
+agente_comparativo_required = Agent(
+    name="ComparativoRequired",
+    model=LLM_MODEL_INSTANCE,
+    instructions=INSTRUCOES_COMPARATIVO,
+    tools=[classify_ticket],
+    model_settings=ModelSettings(
+        tool_choice="required"
+    ),
+    tool_use_behavior="run_llm_again",
+    reset_tool_choice=True
+)
+
+
+agente_comparativo_stop = Agent(
+    name="ComparativoStop",
+    model=LLM_MODEL_INSTANCE,
+    instructions=INSTRUCOES_COMPARATIVO,
+    tools=[classify_ticket],
+    model_settings=ModelSettings(
+        tool_choice="required"
+    ),
+    tool_use_behavior="stop_on_first_tool",
+    reset_tool_choice=True
+)
 
 TURNOS = [
     "Olá, comprei um iPhone e a tela parou de funcionar depois de uma atualização.",
@@ -275,75 +334,326 @@ TURNOS = [
 ]
 
 
-async def executar_com_retry(agente_alvo: Agent, entrada, tentativas: int = 5):
-    """Repete a chamada se o provedor estiver sobrecarregado (503), limitando (429) ou lento."""
+async def executar_com_retry(
+    agente_alvo: Agent,
+    entrada,
+    tentativas: int = 5,
+    session: SQLiteSession | None = None
+):
+    """
+    Executa o agente, permitindo a utilização de uma sessão
+    persistente quando fornecida.
+    """
+
     for i in range(tentativas):
+
         try:
-            return await Runner.run(agente_alvo, entrada)
-        except (InternalServerError, RateLimitError, APITimeoutError) as erro:
-            espera = 3 * 2**i
-            print(
-                f"Provedor indisponível ({type(erro).__name__}); nova tentativa em {espera}s...",
-                flush=True,
+
+            return await Runner.run(
+                agente_alvo,
+                entrada,
+                session=session
             )
+
+        except (
+            InternalServerError,
+            RateLimitError,
+            APITimeoutError
+        ) as erro:
+
+            # Evita repetir automaticamente operações
+            # que possam ter realizado gravações no banco.
+            ferramentas = {
+                tool.name for tool in agente_alvo.tools
+            }
+
+            if "register_and_predict_ticket" in ferramentas:
+                raise
+
+            if i == tentativas - 1:
+                raise
+
+            espera = 3 * 2**i
+
+            print(
+                f"Provedor indisponível "
+                f"({type(erro).__name__}); "
+                f"nova tentativa em {espera}s...",
+                flush=True
+            )
+
             await asyncio.sleep(espera)
-    raise RuntimeError("Provedor de LLM indisponível após várias tentativas.")
+
+    raise RuntimeError(
+        "Provedor de LLM indisponível."
+    )
 
 
 async def demonstrar_tarefa_2() -> str:
-    """Executa e retorna o markdown comparativo da Tarefa 2 (stop_on_first_tool e tool_choice)."""
+
     prompt_teste = (
-        "Comprei um iPhone e a tela apagou do nada hoje. Tenho 29 anos, sou homem, "
-        "estou entrando em contato pelo Chat e o problema é de prioridade High."
+        "Comprei um iPhone e a tela parou "
+        "de funcionar após uma atualização."
     )
 
-    # (a) stop_on_first_tool
-    _chamadas_ferramenta.clear()
-    print("\n>>> [Tarefa 2a] Executando com tool_use_behavior='stop_on_first_tool'...", flush=True)
-    res_stop = await executar_com_retry(agente_stop_on_first_tool, prompt_teste)
-    print(f"FINAL OUTPUT (2a - direto da tool): {res_stop.final_output}")
+    configuracoes = [
 
-    # (b) tool_choice forçado
-    _chamadas_ferramenta.clear()
-    print("\n>>> [Tarefa 2b] Executando com tool_choice='register_and_predict_ticket'...", flush=True)
-    res_forced = await executar_com_retry(agente_tool_choice_forcado, prompt_teste)
-    print(f"FINAL OUTPUT (2b - pós-execução forçada): {res_forced.final_output}")
+        (
+            "A1 - tool_choice auto",
+            agente_comparativo_auto
+        ),
 
-    return (
-        "\n---\n\n# Demonstração Tarefa 2: `tool_use_behavior` e `tool_choice`\n\n"
-        f"**Prompt de entrada:** {prompt_teste}\n\n"
-        "## (a) `tool_use_behavior='stop_on_first_tool'`\n"
-        f"- **Final Output (retorno bruto da ferramenta sem 2ª chamada ao LLM):** `{res_stop.final_output}`\n\n"
-        "## (b) `ModelSettings(tool_choice='register_and_predict_ticket')`\n"
-        f"- **Final Output (resposta redigida pelo LLM após executar a tool forçada):** {res_forced.final_output}\n"
-    )
+        (
+            "A2 - tool_choice required",
+            agente_comparativo_required
+        ),
+
+        (
+            "B1 - run_llm_again",
+            agente_comparativo_required
+        ),
+
+        (
+            "B2 - stop_on_first_tool",
+            agente_comparativo_stop
+        )
+    ]
+
+    resultados = []
+
+    linhas = [
+        "# Comparativo de ferramentas",
+        f"\n**Prompt utilizado:** {prompt_teste}",
+        "\n## Resultados individuais"
+    ]
+
+    for nome, agente_alvo in configuracoes:
+
+        _chamadas_ferramenta.clear()
+
+        print(f"\n>>> Executando: {nome}")
+
+        inicio = time.perf_counter()
+
+        resultado = await Runner.run(
+            agente_alvo,
+            prompt_teste
+        )
+
+        tempo = time.perf_counter() - inicio
+
+        chamadas = list(_chamadas_ferramenta)
+
+        usage = resultado.context_wrapper.usage
+
+        dados = {
+            "configuracao": nome,
+            "chamadas_tool": len(chamadas),
+            "requisicoes_llm": usage.requests,
+            "tokens_entrada": usage.input_tokens,
+            "tokens_saida": usage.output_tokens,
+            "tokens_total": usage.total_tokens,
+            "tempo_segundos": round(tempo, 3),
+            "final_output": str(resultado.final_output),
+            "ferramentas": chamadas
+        }
+
+        resultados.append(dados)
+
+        print(
+            json.dumps(
+                dados,
+                ensure_ascii=False,
+                indent=2
+            )
+        )
+
+        linhas.append(
+            f"\n### {nome}\n\n"
+            f"```json\n"
+            f"{json.dumps(dados, ensure_ascii=False, indent=2)}"
+            f"\n```\n"
+        )
+
+    linhas.extend([
+        "\n## Comparativo consolidado\n",
+        "| Configuração | Tools | Chamadas LLM | Tokens | Tempo (s) |",
+        "|---|---:|---:|---:|---:|"
+    ])
+
+    for item in resultados:
+
+        linhas.append(
+            f"| {item['configuracao']} "
+            f"| {item['chamadas_tool']} "
+            f"| {item['requisicoes_llm']} "
+            f"| {item['tokens_total']} "
+            f"| {item['tempo_segundos']} |"
+        )
+
+    return "\n".join(linhas)
 
 
 async def main() -> None:
-    historico: list = []
-    linhas = [f"# Demonstração: agente de suporte (3 turnos)\n\nModelo: `{MODELO_LLM}`\n"]
 
-    for i, mensagem in enumerate(TURNOS, start=1):
-        historico.append({"role": "user", "content": mensagem})
-        _chamadas_ferramenta.clear()
-        print(f"\n>>> Turno {i}: enviando ao agente...", flush=True)
-        resultado = await executar_com_retry(agent, historico)
-        historico = resultado.to_input_list()
+    parser = argparse.ArgumentParser(
+        description="Agente de suporte com memória persistente"
+    )
 
-        print(f"\n--- Turno {i} ---\nCLIENTE: {mensagem}\nAGENTE: {resultado.final_output}")
-        ferramentas = "\n".join(f"- `{c}`" for c in _chamadas_ferramenta) or "- (nenhuma)"
-        linhas.append(
-            f"## Turno {i}\n\n**Cliente:** {mensagem}\n\n"
-            f"**Chamadas à ferramenta:**\n{ferramentas}\n\n"
-            f"**Agente:** {resultado.final_output}\n"
+    parser.add_argument(
+        "--mode",
+        choices=["demo", "chat", "compare", "history"],
+        default="demo"
+    )
+
+    parser.add_argument(
+        "--session-id",
+        default=SESSION_ID
+    )
+
+    parser.add_argument(
+        "--reset-session",
+        action="store_true"
+    )
+
+    args = parser.parse_args()
+
+    # Experimentos de ferramentas são independentes da memória.
+    if args.mode == "compare":
+
+        relatorio = await demonstrar_tarefa_2()
+
+        destino = (
+            Path(__file__).resolve().parent
+            / "demo_comparativo_tools.md"
         )
 
-    relatorio_tarefa_2 = await demonstrar_tarefa_2()
-    linhas.append(relatorio_tarefa_2)
+        destino.write_text(
+            relatorio,
+            encoding="utf-8"
+        )
 
-    destino = Path(__file__).resolve().parent / "demo_3_turnos.md"
-    destino.write_text("\n".join(linhas), encoding="utf-8")
-    print(f"\nTranscrição completa (Turnos + Tarefa 2) salva em {destino}")
+        print(f"Comparativo salvo em: {destino}")
+
+        return
+
+    session = SQLiteSession(
+        args.session_id,
+        str(SESSION_DB_PATH)
+    )
+
+    if args.reset_session:
+        await session.clear_session()
+
+    historico_anterior = await session.get_items()
+
+    print(f"ID da sessão: {args.session_id}")
+    print(f"Banco de sessões: {SESSION_DB_PATH}")
+    print(
+        f"Itens recuperados: {len(historico_anterior)}"
+    )
+
+    # Consulta do histórico persistido.
+    if args.mode == "history":
+
+        print(
+            json.dumps(
+                historico_anterior,
+                ensure_ascii=False,
+                indent=2,
+                default=str
+            )
+        )
+
+        return
+
+    # Conversa interativa.
+    if args.mode == "chat":
+
+        print("\nDigite 'sair' para encerrar.\n")
+
+        while True:
+
+            mensagem = input("CLIENTE: ").strip()
+
+            if mensagem.lower() in {"sair", "exit"}:
+                break
+
+            if not mensagem:
+                continue
+
+            _chamadas_ferramenta.clear()
+
+            resultado = await executar_com_retry(
+                agent,
+                mensagem,
+                session=session
+            )
+
+            print(
+                f"\nAGENTE: {resultado.final_output}\n"
+            )
+
+            itens = await session.get_items()
+
+            print(
+                f"[SQLiteSession] "
+                f"Itens persistidos: {len(itens)}\n"
+            )
+
+        print("Sessão preservada no SQLite.")
+
+        return
+
+    # Demonstração automática dos três turnos.
+    linhas = [
+        "# Demonstração: agente com SQLiteSession",
+        f"\nModelo: `{MODELO_LLM}`",
+        f"\nSession ID: `{args.session_id}`",
+        f"\nItens recuperados: {len(historico_anterior)}"
+    ]
+
+    for i, mensagem in enumerate(TURNOS, start=1):
+
+        _chamadas_ferramenta.clear()
+
+        resultado = await executar_com_retry(
+            agent,
+            mensagem,
+            session=session
+        )
+
+        print(f"\n--- Turno {i} ---")
+        print(f"CLIENTE: {mensagem}")
+        print(f"AGENTE: {resultado.final_output}")
+
+        ferramentas = "\n".join(
+            f"- `{c}`"
+            for c in _chamadas_ferramenta
+        ) or "- (nenhuma)"
+
+        itens = await session.get_items()
+
+        linhas.append(
+            f"\n## Turno {i}\n\n"
+            f"**Cliente:** {mensagem}\n\n"
+            f"**Chamadas às ferramentas:**\n"
+            f"{ferramentas}\n\n"
+            f"**Agente:** {resultado.final_output}\n\n"
+            f"**Itens persistidos:** {len(itens)}\n"
+        )
+
+    destino = (
+        Path(__file__).resolve().parent
+        / "demo_sqlite_session.md"
+    )
+
+    destino.write_text(
+        "\n".join(linhas),
+        encoding="utf-8"
+    )
+
+    print(f"\nDemonstração salva em: {destino}")
 
 
 if __name__ == "__main__":
