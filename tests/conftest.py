@@ -4,10 +4,22 @@ from sqlmodel import Session, SQLModel, create_engine
 from sqlalchemy.pool import StaticPool
 
 from main import app
+from config.rate_limiter import limiter
 from database.connection import get_session
 from models.db_models import User, PredictionRecord
 from security.hash_password import HashPassword
 from security.jwt_handler import create_access_token
+
+
+# ==========================================
+# 0. ISOLAMENTO DO RATE LIMITER (SlowAPI)
+# ==========================================
+@pytest.fixture(autouse=True)
+def reset_rate_limiter():
+    """Zera os contadores em memória do SlowAPI antes e depois de cada teste."""
+    limiter.reset()
+    yield
+    limiter.reset()
 
 
 # ==========================================

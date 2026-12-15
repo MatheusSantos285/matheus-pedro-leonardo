@@ -90,3 +90,30 @@ Content-Type: application/json
   "owner_id": 999,
   "confidence": 0.99
 }
+
+### ============================================================================
+# TESTES DE CONSULTA POR ID (BOLA / OWASP API1:2023)
+### ============================================================================
+
+### 7. CONSULTA DO PRÓPRIO REGISTRO: Deve retornar 200 OK
+# A predição 1 pertence ao usuário 'admin' (seed do sqlite_database.py).
+GET http://127.0.0.1:8000/predictions/1
+Authorization: Bearer {{auth_token}}
+Accept: application/json
+
+### 8. AUTENTICAÇÃO: Gerar Token JWT do usuário 'analyst_01' (não é dono da predição 1)
+# @name loginAnalyst
+POST http://127.0.0.1:8000/auth/token
+Content-Type: application/x-www-form-urlencoded
+
+username=analyst_01&password=hashed_senha_segura
+
+> {%
+    client.global.set("analyst_token", response.body.access_token);
+%}
+
+### 9. DEFESA BOLA: analyst_01 tentando ler a predição do admin
+# Deve retornar HTTP 404 Not Found (mensagem genérica, sem revelar a existência do ID).
+GET http://127.0.0.1:8000/predictions/1
+Authorization: Bearer {{analyst_token}}
+Accept: application/json

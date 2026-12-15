@@ -75,19 +75,21 @@ def test_login_campos_ausentes_retorna_422(client: TestClient):
 
 def test_login_rate_limiting_bloqueia_brute_force(client: TestClient):
     """
-    Garante que o SlowAPI bloqueia IPs após 10 tentativas no /auth/token (Brute Force Defense).
+    Garante as duas etapas do SlowAPI em POST /auth/token (limite 10/min):
+    dentro da cota nenhuma resposta é 429; a 11ª é bloqueada com 429.
     """
     payload = {"username": "admin_a", "password": "SenhaErrada!123"}
 
-    # Dispara 10 requisições (atinge o limite)
-    for _ in range(10):
-        client.post("/auth/token", data=payload)
+    # Etapa 1: dentro do limite, nenhuma requisição pode ser 429
+    for tentativa in range(10):
+        response = client.post("/auth/token", data=payload)
+        assert response.status_code != 429, f"429 antes do limite na tentativa {tentativa + 1}"
+        assert response.status_code == 401  # senha incorreta
 
-    # A 11ª requisição deve ser bloqueada pelo SlowAPI
-    response = client.post("/auth/token", data=payload)
-
-    assert response.status_code == 429
-    assert "Rate limit exceeded" in response.text
+    # Etapa 2: a requisição seguinte ultrapassa o limite
+    blocked = client.post("/auth/token", data=payload)
+    assert blocked.status_code == 429
+    assert "Rate limit exceeded" in blocked.text
 
 
 def test_headers_de_seguranca_estao_presentes(client: TestClient):

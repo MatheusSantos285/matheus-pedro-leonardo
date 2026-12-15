@@ -81,3 +81,40 @@ class PredictResponse(BaseModel):
             }
         }
     )
+
+
+class PredictionDetailResponse(BaseModel):
+    """
+    Representação pública de uma predição persistida.
+
+    Nota de segurança (Excessive Data Exposure / BOPLA):
+    `owner_id` é deliberadamente omitido. O vínculo de propriedade é provado
+    pelo status HTTP da rota (200 apenas para o dono), não pela exposição do dono.
+    """
+    id: int
+    input_text: str
+    customer_age: int
+    customer_gender: str
+    ticket_priority: str
+    ticket_channel: str
+    product_purchased: str
+    predicted_intent: str
+    confidence: float = Field(..., ge=0.0, le=1.0)
+    created_at: str
+
+    model_config = ConfigDict(
+        json_schema_extra={
+            "example": {
+                "id": 1,
+                "input_text": "Minha fatura veio duplicada.",
+                "customer_age": 30,
+                "customer_gender": "Female",
+                "ticket_priority": "High",
+                "ticket_channel": "Email",
+                "product_purchased": "iPhone",
+                "predicted_intent": "Billing inquiry",
+                "confidence": 0.96,
+                "created_at": "2026-12-15T12:00:00+00:00"
+            }
+        }
+    )
